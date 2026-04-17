@@ -3,12 +3,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import sys
 from datetime import date
 from typing import Sequence
 
 from telegram_downloader.config import ConfigurationError
 from telegram_downloader.controller import AppController
-from telegram_downloader.domain import ArchiveFilters, LifecycleState
+from telegram_downloader.domain import ArchiveFilters, LifecycleState, SyncProgress, SyncSummary
 from telegram_downloader.telegram_client import AuthorizationRequiredError, PasswordRequiredError
 
 
@@ -144,22 +145,20 @@ async def _run_command(args: argparse.Namespace, controller: AppController) -> i
         return 0
 
     if command == "sync":
-        async def progress_update(progress) -> None:
-            if progress.recent_events:
-                print(progress.recent_events[-1])
-            else:
-                print(progress.status_message)
+        renderer = SyncRenderer()
 
-        summary = await controller.run_manual_sync(
-            tracked_chat_ids=args.tracked_chat_ids,
-            progress_callback=progress_update,
-        )
-        print(
-            f"Sync run {summary.sync_run_id} finished with status {summary.status.value}: "
-            f"downloaded={summary.progress.downloaded_count} "
-            f"duplicates={summary.progress.duplicate_count} "
-            f"failed={summary.progress.failed_count}"
-        )
+        async def progress_update(progress: SyncProgress) -> None:
+            renderer.render(progress)
+
+        try:
+            summary = await controller.run_manual_sync(
+                tracked_chat_ids=args.tracked_chat_ids,
+                progress_callback=progress_update,
+            )
+        except asyncio.CancelledError:
+            renderer.interrupt()
+            raise
+        renderer.finish(summary)
         return 0
 
     if command == "archive":
@@ -277,3 +276,73 @@ def _prompt_int(label: str, current_value: int | None = None) -> int:
             return int(raw)
         except ValueError:
             print(f"{label} must be a number.")
+
+
+class SyncRenderer:
+    def __init__(self) -> None:
+        self._stream = sys.stdout
+        self._interactive = self._stream.isatty()
+        self._last_event_count = 0
+        self._last_status_line = ""
+        self._live_line_visible = False
+
+    def render(self, progress: SyncProgress) -> None:
+        new_events = progress.recent_events[self._last_event_count :]
+        self._last_event_count = len(progress.recent_events)
+
+        for event in new_events:
+            self._print_event(event)
+
+        if self._interactive:
+            self._render_live_status(progress)
+
+    def finish(self, summary: SyncSummary) -> None:
+        if self._live_line_visible:
+            self._clear_live_line()
+            self._stream.write("\n")
+            self._stream.flush()
+            self._live_line_visible = False
+        print(
+            f"[sync] status={summary.status.value} "
+            f"downloaded={summary.progress.downloaded_count} "
+            f"duplicates={summary.progress.duplicate_count} "
+            f"failed={summary.progress.failed_count}"
+        )
+
+    def interrupt(self) -> None:
+        if self._live_line_visible:
+            self._clear_live_line()
+            self._stream.write("\n")
+            self._stream.flush()
+            self._live_line_visible = False
+
+    def _print_event(self, event: str) -> None:
+        if self._live_line_visible:
+            self._clear_live_line()
+            self._stream.write("\n")
+            self._stream.flush()
+            self._live_line_visible = False
+        print(f"[sync] {event}")
+
+    def _render_live_status(self, progress: SyncProgress) -> None:
+        chat = progress.current_chat_title or "-"
+        status_line = (
+            f"[sync] chat={chat} "
+            f"discovered={progress.discovered_count} "
+            f"queued={progress.queued_count} "
+            f"downloaded={progress.downloaded_count} "
+            f"duplicates={progress.duplicate_count} "
+            f"failed={progress.failed_count}"
+        )
+        if status_line == self._last_status_line:
+            return
+        self._clear_live_line()
+        self._stream.write(f"\r{status_line}")
+        self._stream.flush()
+        self._last_status_line = status_line
+        self._live_line_visible = True
+
+    def _clear_live_line(self) -> None:
+        if not self._live_line_visible and not self._last_status_line:
+            return
+        self._stream.write("\r" + (" " * len(self._last_status_line)) + "\r")

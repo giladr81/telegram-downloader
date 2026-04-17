@@ -234,6 +234,8 @@ class TelethonGateway:
             return []
         file_info = getattr(message, "file", None)
         media_type = self._classify_media_type(message)
+        if media_type == "gif":
+            return []
         return [
             RemoteMedia(
                 ordinal=0,

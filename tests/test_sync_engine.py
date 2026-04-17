@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -176,3 +177,56 @@ async def test_sync_engine_retries_and_marks_remote_deletions(tmp_path) -> None:
     await engine.run(repository.list_tracked_chats())
     entry = repository.list_archive_entries(ArchiveFilters())[0]
     assert entry.remote_deleted is True
+
+
+@pytest.mark.asyncio
+async def test_sync_engine_marks_run_failed_and_cleans_temp_file_on_interrupt(tmp_path) -> None:
+    database = DatabaseManager(tmp_path / "archive")
+    database.initialize()
+    repository = ArchiveRepository(database)
+    storage = ArchiveStorage(tmp_path / "archive")
+    tracked_chat = repository.upsert_tracked_chats(
+        [RemoteChat(telegram_id=1001, title="DM Alice", chat_type=ChatType.DM)]
+    )[0]
+    message = RemoteMessage(
+        chat_id=1001,
+        message_id=11,
+        sent_at=datetime(2024, 2, 2, 10, 0, tzinfo=UTC),
+        edit_at=None,
+        text="interrupt me",
+        sender_id=1,
+        sender_name="Alice",
+        media=[RemoteMedia(ordinal=0, media_type="document", original_filename="interrupt.bin", mime_type="application/octet-stream")],
+    )
+
+    class InterruptingGateway(FakeGateway):
+        async def download_media(self, remote_message: RemoteMessage, remote_media: RemoteMedia, destination: Path) -> Path:
+            destination.write_bytes(b"partial")
+            raise asyncio.CancelledError
+
+    gateway = InterruptingGateway(
+        messages_by_chat={1001: [message]},
+        file_bytes={(1001, 11, 0): b"unused"},
+    )
+    engine = SyncEngine(repository=repository, storage=storage, gateway=gateway)
+
+    final_path = storage.build_media_path(
+        chat_slug=tracked_chat.slug,
+        sent_at=message.sent_at,
+        message_id=message.message_id,
+        ordinal=0,
+        original_filename="interrupt.bin",
+        mime_type="application/octet-stream",
+        media_type="document",
+    )
+    temp_path = storage.temporary_path(final_path)
+
+    with pytest.raises(asyncio.CancelledError):
+        await engine.run([tracked_chat])
+
+    assert not temp_path.exists()
+    sync_run = repository.list_recent_sync_runs(limit=1)[0]
+    assert sync_run.status.value == "failed"
+    assert sync_run.notes == "Interrupted by user"
+    entry = repository.list_archive_entries(ArchiveFilters())[0]
+    assert entry.lifecycle_state.value == "failed"

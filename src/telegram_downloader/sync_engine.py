@@ -47,6 +47,16 @@ class SyncEngine:
                 progress.add_event(f"Scanning {tracked_chat.title}")
                 await self._notify(progress, progress_callback)
                 await self._sync_chat(tracked_chat, progress, progress_callback)
+        except asyncio.CancelledError:
+            progress.status_message = "Sync interrupted by user."
+            progress.add_event(progress.status_message)
+            self.repository.finish_sync_run(
+                sync_run_id,
+                progress,
+                status=SyncRunStatus.FAILED,
+                notes="Interrupted by user",
+            )
+            raise
         except Exception as exc:
             progress.status_message = f"Sync failed: {exc}"
             progress.add_event(progress.status_message)
@@ -80,44 +90,50 @@ class SyncEngine:
         max_seen_message_id = tracked_chat.last_synced_message_id or 0
         min_message_id = tracked_chat.last_synced_message_id if tracked_chat.first_sync_completed else None
 
-        async for remote_message in self.gateway.iter_media_messages(
-            tracked_chat.telegram_chat_id,
-            min_message_id=min_message_id,
-        ):
-            max_seen_message_id = max(max_seen_message_id, remote_message.message_id)
-            message_record_id = self.repository.upsert_message(tracked_chat.id, remote_message)
-            for remote_media in remote_message.media:
-                await self._increment(progress, "discovered_count", 1, progress_callback)
-                discovery = self.repository.record_media_discovery(
-                    tracked_chat.id,
-                    message_record_id,
-                    remote_message,
-                    remote_media,
-                )
-                if discovery.existing_final_state is not None:
-                    async with self._progress_lock:
-                        progress.skipped_count += 1
-                        progress.add_event(
-                            f"Skipped existing media {remote_message.message_id}:{remote_media.ordinal} in {tracked_chat.title}"
-                        )
-                    await self._notify(progress, progress_callback)
-                    continue
+        try:
+            async for remote_message in self.gateway.iter_media_messages(
+                tracked_chat.telegram_chat_id,
+                min_message_id=min_message_id,
+            ):
+                max_seen_message_id = max(max_seen_message_id, remote_message.message_id)
+                message_record_id = self.repository.upsert_message(tracked_chat.id, remote_message)
+                for remote_media in remote_message.media:
+                    await self._increment(progress, "discovered_count", 1, progress_callback)
+                    discovery = self.repository.record_media_discovery(
+                        tracked_chat.id,
+                        message_record_id,
+                        remote_message,
+                        remote_media,
+                    )
+                    if discovery.existing_final_state is not None:
+                        async with self._progress_lock:
+                            progress.skipped_count += 1
+                            progress.add_event(
+                                f"Skipped existing media {remote_message.message_id}:{remote_media.ordinal} in {tracked_chat.title}"
+                            )
+                        await self._notify(progress, progress_callback)
+                        continue
 
-                self.repository.mark_media_state(discovery.media_record_id, LifecycleState.QUEUED)
-                await self._increment(progress, "queued_count", 1, progress_callback)
-                await queue.put((remote_message, remote_media, discovery.media_record_id))
+                    self.repository.mark_media_state(discovery.media_record_id, LifecycleState.QUEUED)
+                    await self._increment(progress, "queued_count", 1, progress_callback)
+                    await queue.put((remote_message, remote_media, discovery.media_record_id))
 
-        await queue.join()
-        for _ in workers:
-            await queue.put(None)
-        await asyncio.gather(*workers)
+            await queue.join()
+            for _ in workers:
+                await queue.put(None)
+            await asyncio.gather(*workers)
 
-        await self._refresh_remote_changes(tracked_chat)
-        self.repository.update_tracked_chat_sync_state(
-            tracked_chat.id,
-            first_sync_completed=True,
-            last_synced_message_id=max_seen_message_id or tracked_chat.last_synced_message_id,
-        )
+            await self._refresh_remote_changes(tracked_chat)
+            self.repository.update_tracked_chat_sync_state(
+                tracked_chat.id,
+                first_sync_completed=True,
+                last_synced_message_id=max_seen_message_id or tracked_chat.last_synced_message_id,
+            )
+        finally:
+            for worker in workers:
+                if not worker.done():
+                    worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
 
     async def _download_worker(
         self,
@@ -199,6 +215,15 @@ class SyncEngine:
                         )
                 await self._notify(progress, progress_callback)
                 return
+            except asyncio.CancelledError:
+                if temp_path.exists():
+                    temp_path.unlink()
+                self.repository.mark_media_state(
+                    media_record_id,
+                    LifecycleState.FAILED,
+                    failure_reason="Interrupted by user",
+                )
+                raise
             except Exception as exc:
                 if temp_path.exists():
                     temp_path.unlink()
@@ -251,4 +276,3 @@ class SyncEngine:
 
 def _chunked(values: list[int], *, size: int) -> list[list[int]]:
     return [values[index : index + size] for index in range(0, len(values), size)]
-

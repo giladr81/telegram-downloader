@@ -169,5 +169,5 @@ def test_sync_command_prints_progress_and_summary(monkeypatch, capsys) -> None:
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert "Downloaded media 22:0 in Alice" in captured.out
-    assert "finished with status succeeded" in captured.out
+    assert "[sync] Downloaded media 22:0 in Alice" in captured.out
+    assert "[sync] status=succeeded downloaded=1 duplicates=0 failed=0" in captured.out
