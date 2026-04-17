@@ -26,7 +26,12 @@ class TelegramGateway(Protocol):
 
     async def request_login_code(self, phone_number: str) -> None: ...
 
-    async def complete_login(self, code: str, password: str | None = None) -> None: ...
+    async def complete_login(
+        self,
+        code: str,
+        password: str | None = None,
+        phone_number: str | None = None,
+    ) -> None: ...
 
     async def list_dialogs(self) -> list[RemoteChat]: ...
 
@@ -99,15 +104,21 @@ class TelethonGateway:
             raise self._map_telegram_error(exc) from exc
         self._pending_phone_number = phone_number
 
-    async def complete_login(self, code: str, password: str | None = None) -> None:
+    async def complete_login(
+        self,
+        code: str,
+        password: str | None = None,
+        phone_number: str | None = None,
+    ) -> None:
         await self.connect()
-        if not self._pending_phone_number and not await self._client.is_user_authorized():
+        login_phone_number = phone_number or self._pending_phone_number
+        if not login_phone_number and not await self._client.is_user_authorized():
             raise AuthorizationRequiredError("Request a login code before trying to sign in.")
         from telethon.errors import SessionPasswordNeededError
 
         try:
             if not await self._client.is_user_authorized():
-                await self._client.sign_in(phone=self._pending_phone_number, code=code)
+                await self._client.sign_in(phone=login_phone_number, code=code)
         except SessionPasswordNeededError as exc:
             if not password:
                 raise PasswordRequiredError("Telegram requested a 2FA password.") from exc

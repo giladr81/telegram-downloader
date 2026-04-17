@@ -1,12 +1,11 @@
 # telegram-downloader
 
-`telegram-downloader` is a Python TUI archive for a single Telegram account. It helps select DMs, groups, and bots, backfill media history, run manual incremental syncs, and browse a local archive with duplicate tracking.
+`telegram-downloader` is a Python CLI archive tool for a single Telegram account. It helps list DMs, groups, and bots, track selected chats, backfill media history, run manual incremental syncs, and inspect a local archive with duplicate tracking.
 
 ## Planned stack
 
 - Python 3.12
 - `uv` + `pyproject.toml`
-- `Textual` for the TUI
 - `Telethon` for Telegram access
 - SQLite for archive metadata
 
@@ -16,7 +15,7 @@
 uv run telegram-downloader
 ```
 
-The first launch guides setup in the TUI and stores local app state under `~/Library/Application Support/telegram-downloader/`.
+The CLI stores local app state under `~/Library/Application Support/telegram-downloader/`.
 
 ## Telegram Requirements
 
@@ -31,23 +30,63 @@ Before you start, you need:
 - the login code Telegram sends to that account
 - your Telegram 2FA password, if enabled
 
-To get `api_id` and `api_hash`, create a Telegram API application for your account and copy those values into the setup screen.
+To get `api_id` and `api_hash`, create a Telegram API application for your account and use those values with the `setup` command.
 
 ## First-Time Setup
 
-On first launch, enter:
+```bash
+uv run telegram-downloader setup \
+  --archive-root "/path/to/archive" \
+  --api-id 12345678 \
+  --api-hash 0123456789abcdef0123456789abcdef \
+  --phone-number +15551234567
+```
 
-- an archive folder on your machine
-- your Telegram `api_id`
-- your Telegram `api_hash`
-- your phone number
+Then authenticate:
 
-Then:
+```bash
+uv run telegram-downloader request-code
+uv run telegram-downloader complete-login --code 12345
+```
 
-1. Save settings.
-2. Request a login code.
-3. Enter the code Telegram sends you.
-4. Enter your 2FA password if Telegram asks for it.
-5. Continue to chat selection after the session is authenticated.
+If your Telegram account has two-step verification enabled:
+
+```bash
+uv run telegram-downloader complete-login --code 12345 --password "your-2fa-password"
+```
+
+Telegram may deliver the login code inside the Telegram app rather than by SMS.
+
+## Common Commands
+
+List available chats:
+
+```bash
+uv run telegram-downloader list-chats
+```
+
+Track a chat by Telegram chat ID:
+
+```bash
+uv run telegram-downloader track --chat-id 123456789
+```
+
+List tracked chats:
+
+```bash
+uv run telegram-downloader tracked-chats
+```
+
+Run a manual sync:
+
+```bash
+uv run telegram-downloader sync
+```
+
+Show recent archive entries:
+
+```bash
+uv run telegram-downloader archive
+```
 
 The app stores its local config and Telethon session under `~/Library/Application Support/telegram-downloader/`.

@@ -1,13 +1,12 @@
 [project]
 name = "telegram-downloader"
 version = "0.1.0"
-description = "A Textual TUI app for archiving Telegram media from selected chats."
+description = "A CLI app for archiving Telegram media from selected chats."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "sqlalchemy>=2.0",
     "telethon>=1.36",
-    "textual>=0.63",
 ]
 
 [project.scripts]
@@ -26,4 +25,3 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 asyncio_mode = "auto"
-

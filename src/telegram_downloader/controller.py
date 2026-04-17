@@ -70,7 +70,11 @@ class AppController:
 
     async def complete_login(self, code: str, password: str | None = None) -> None:
         gateway = await self._get_gateway()
-        await gateway.complete_login(code=code, password=password)
+        await gateway.complete_login(
+            code=code,
+            password=password,
+            phone_number=self.config.phone_number,
+        )
 
     async def list_available_chats(self, search: str = "") -> list[RemoteChat]:
         gateway = await self._get_gateway()
@@ -84,6 +88,15 @@ class AppController:
             for chat in chats
             if needle in chat.title.casefold() or needle in (chat.username or "").casefold()
         ]
+
+    async def track_chats(self, telegram_chat_ids: Sequence[int]) -> list[TrackedChatSnapshot]:
+        if not telegram_chat_ids:
+            return []
+        missing_chat_ids = [chat_id for chat_id in telegram_chat_ids if chat_id not in self._available_chat_cache]
+        if missing_chat_ids:
+            await self.list_available_chats()
+        chats = [self._available_chat_cache[chat_id] for chat_id in telegram_chat_ids if chat_id in self._available_chat_cache]
+        return self.repository.upsert_tracked_chats(chats)
 
     def track_cached_chats(self, telegram_chat_ids: Sequence[int]) -> list[TrackedChatSnapshot]:
         chats = [self._available_chat_cache[chat_id] for chat_id in telegram_chat_ids if chat_id in self._available_chat_cache]
@@ -155,4 +168,3 @@ class AppController:
             return
         self.config.phone_number = phone_number
         self.config_manager.save(self.config)
-
