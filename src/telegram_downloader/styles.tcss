@@ -1,0 +1,59 @@
+Screen {
+    background: #101822;
+    color: #f3f0e8;
+}
+
+.screen-title {
+    margin: 1 2;
+    text-style: bold;
+    color: #ffd38a;
+}
+
+.setup-intro {
+    margin: 0 2 1 2;
+    color: #c7d4df;
+}
+
+.panel {
+    border: round #3c5269;
+    padding: 1;
+    margin: 1 2;
+    width: 1fr;
+    height: auto;
+    background: #182332;
+}
+
+.button-row {
+    margin: 0 2 1 2;
+    height: auto;
+}
+
+.status {
+    margin: 0 2 1 2;
+    color: #8dd3c7;
+}
+
+.field-label {
+    margin: 1 0 0 0;
+    text-style: bold;
+    color: #ffd38a;
+}
+
+.field-help {
+    margin: 0 0 0 0;
+    color: #a9bac7;
+}
+
+.detail {
+    min-height: 20;
+}
+
+.split-panels {
+    height: auto;
+}
+
+Input,
+Select,
+Button {
+    margin-right: 1;
+}
