@@ -169,5 +169,17 @@ def test_sync_command_prints_progress_and_summary(monkeypatch, capsys) -> None:
 
     captured = capsys.readouterr()
     assert exit_code == 0
+    assert "[sync] Downloaded media 22:0 in Alice" not in captured.out
+    assert "[sync] status=succeeded downloaded=1 duplicates=0 failed=0" in captured.out
+
+
+def test_sync_command_verbose_prints_events(monkeypatch, capsys) -> None:
+    controller = FakeController()
+    monkeypatch.setattr(cli, "AppController", lambda: controller)
+
+    exit_code = cli.main(["sync", "--verbose"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
     assert "[sync] Downloaded media 22:0 in Alice" in captured.out
     assert "[sync] status=succeeded downloaded=1 duplicates=0 failed=0" in captured.out

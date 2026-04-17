@@ -60,6 +60,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         help="Limit sync to specific tracked chat IDs. Repeat for multiple chats.",
     )
+    sync_parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print per-event sync output in addition to the live status line.",
+    )
 
     archive_parser = subparsers.add_parser("archive", help="List archive entries from the local database.")
     archive_parser.add_argument("--tracked-chat-id", type=int)
@@ -145,7 +150,7 @@ async def _run_command(args: argparse.Namespace, controller: AppController) -> i
         return 0
 
     if command == "sync":
-        renderer = SyncRenderer()
+        renderer = SyncRenderer(verbose=args.verbose)
 
         async def progress_update(progress: SyncProgress) -> None:
             renderer.render(progress)
@@ -279,9 +284,10 @@ def _prompt_int(label: str, current_value: int | None = None) -> int:
 
 
 class SyncRenderer:
-    def __init__(self) -> None:
+    def __init__(self, *, verbose: bool = False) -> None:
         self._stream = sys.stdout
         self._interactive = self._stream.isatty()
+        self._verbose = verbose
         self._last_event_count = 0
         self._last_status_line = ""
         self._live_line_visible = False
@@ -290,8 +296,9 @@ class SyncRenderer:
         new_events = progress.recent_events[self._last_event_count :]
         self._last_event_count = len(progress.recent_events)
 
-        for event in new_events:
-            self._print_event(event)
+        if self._verbose:
+            for event in new_events:
+                self._print_event(event)
 
         if self._interactive:
             self._render_live_status(progress)
