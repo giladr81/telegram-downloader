@@ -30,13 +30,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Save configuration only and skip the interactive Telegram login step.",
     )
 
-    request_code_parser = subparsers.add_parser("request-code", help="Request a Telegram login code.")
-    request_code_parser.add_argument("--phone-number", help="Override the saved Telegram phone number.")
-
-    complete_login_parser = subparsers.add_parser("complete-login", help="Complete Telegram login with a code.")
-    complete_login_parser.add_argument("--code", required=True, help="Telegram login code.")
-    complete_login_parser.add_argument("--password", help="Telegram 2FA password, if required.")
-
     list_chats_parser = subparsers.add_parser("list-chats", help="List available Telegram chats.")
     list_chats_parser.add_argument("--search", default="", help="Filter chats by title or username.")
 
@@ -107,20 +100,6 @@ async def _run_command(args: argparse.Namespace, controller: AppController) -> i
     command = args.command
     if command == "setup":
         await _run_interactive_setup(args, controller)
-        return 0
-
-    if command == "request-code":
-        phone_number = args.phone_number or controller.config.phone_number
-        if not phone_number:
-            raise ConfigurationError("A phone number is required. Save one with setup or pass --phone-number.")
-        await controller.request_login_code(phone_number)
-        print("Requested Telegram login code.")
-        print("Telegram may deliver the code inside the Telegram app rather than by SMS.")
-        return 0
-
-    if command == "complete-login":
-        await controller.complete_login(code=args.code, password=args.password)
-        print("Telegram session authenticated.")
         return 0
 
     if command == "list-chats":

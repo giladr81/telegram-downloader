@@ -124,18 +124,6 @@ def test_setup_command_saves_configuration(monkeypatch, capsys) -> None:
     assert controller.completed_login == ("12345", None)
 
 
-def test_request_code_uses_saved_phone_number(monkeypatch, capsys) -> None:
-    controller = FakeController()
-    monkeypatch.setattr(cli, "AppController", lambda: controller)
-
-    exit_code = cli.main(["request-code"])
-
-    captured = capsys.readouterr()
-    assert exit_code == 0
-    assert controller.requested_phone_number == "+15551234567"
-    assert "Requested Telegram login code." in captured.out
-
-
 def test_setup_command_can_skip_login(monkeypatch, capsys) -> None:
     controller = FakeController()
     monkeypatch.setattr(cli, "AppController", lambda: controller)
