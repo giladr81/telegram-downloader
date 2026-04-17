@@ -22,17 +22,24 @@ class FakeController:
         self.saved_setup: dict | None = None
         self.requested_phone_number: str | None = None
         self.completed_login: tuple[str, str | None] | None = None
+        self.authorized = False
 
     def save_setup(self, **kwargs):
         self.saved_setup = kwargs
         self.config = AppConfig(**kwargs)
         return self.config
 
+    async def is_authorized(self) -> bool:
+        return self.authorized
+
     async def request_login_code(self, phone_number: str) -> None:
         self.requested_phone_number = phone_number
+        self.config.phone_code_hash = "phone-code-hash"
 
     async def complete_login(self, code: str, password: str | None = None) -> None:
         self.completed_login = (code, password)
+        self.authorized = True
+        self.config.phone_code_hash = None
 
     async def list_available_chats(self, search: str = ""):
         chats = [
@@ -93,6 +100,7 @@ class FakeController:
 def test_setup_command_saves_configuration(monkeypatch, capsys) -> None:
     controller = FakeController()
     monkeypatch.setattr(cli, "AppController", lambda: controller)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "12345")
 
     exit_code = cli.main(
         [
@@ -112,6 +120,8 @@ def test_setup_command_saves_configuration(monkeypatch, capsys) -> None:
     assert exit_code == 0
     assert controller.saved_setup is not None
     assert "Saved configuration." in captured.out
+    assert "Telegram session authenticated." in captured.out
+    assert controller.completed_login == ("12345", None)
 
 
 def test_request_code_uses_saved_phone_number(monkeypatch, capsys) -> None:
@@ -124,6 +134,31 @@ def test_request_code_uses_saved_phone_number(monkeypatch, capsys) -> None:
     assert exit_code == 0
     assert controller.requested_phone_number == "+15551234567"
     assert "Requested Telegram login code." in captured.out
+
+
+def test_setup_command_can_skip_login(monkeypatch, capsys) -> None:
+    controller = FakeController()
+    monkeypatch.setattr(cli, "AppController", lambda: controller)
+
+    exit_code = cli.main(
+        [
+            "setup",
+            "--archive-root",
+            "/tmp/archive",
+            "--api-id",
+            "123",
+            "--api-hash",
+            "hash",
+            "--phone-number",
+            "+15551234567",
+            "--skip-login",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "Skipped Telegram login." in captured.out
+    assert controller.completed_login is None
 
 
 def test_list_chats_prints_results(monkeypatch, capsys) -> None:

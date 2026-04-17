@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 from datetime import date
 from typing import Sequence
 
@@ -18,11 +19,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    setup_parser = subparsers.add_parser("setup", help="Save local archive and Telegram API settings.")
-    setup_parser.add_argument("--archive-root", required=True, help="Base folder for archive data.")
-    setup_parser.add_argument("--api-id", required=True, type=int, help="Telegram API ID from my.telegram.org.")
-    setup_parser.add_argument("--api-hash", required=True, help="Telegram API hash from my.telegram.org.")
+    setup_parser = subparsers.add_parser("setup", help="Interactively configure and authenticate Telegram access.")
+    setup_parser.add_argument("--archive-root", help="Base folder for archive data.")
+    setup_parser.add_argument("--api-id", type=int, help="Telegram API ID from my.telegram.org.")
+    setup_parser.add_argument("--api-hash", help="Telegram API hash from my.telegram.org.")
     setup_parser.add_argument("--phone-number", help="Telegram phone number in international format.")
+    setup_parser.add_argument(
+        "--skip-login",
+        action="store_true",
+        help="Save configuration only and skip the interactive Telegram login step.",
+    )
 
     request_code_parser = subparsers.add_parser("request-code", help="Request a Telegram login code.")
     request_code_parser.add_argument("--phone-number", help="Override the saved Telegram phone number.")
@@ -100,16 +106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 async def _run_command(args: argparse.Namespace, controller: AppController) -> int:
     command = args.command
     if command == "setup":
-        controller.save_setup(
-            archive_root=args.archive_root,
-            api_id=args.api_id,
-            api_hash=args.api_hash,
-            phone_number=args.phone_number,
-        )
-        print("Saved configuration.")
-        print(f"Archive root: {controller.config.archive_root}")
-        if controller.config.phone_number:
-            print(f"Phone number: {controller.config.phone_number}")
+        await _run_interactive_setup(args, controller)
         return 0
 
     if command == "request-code":
@@ -224,6 +221,45 @@ async def _run_command(args: argparse.Namespace, controller: AppController) -> i
     raise RuntimeError(f"Unknown command: {command}")
 
 
+async def _run_interactive_setup(args: argparse.Namespace, controller: AppController) -> None:
+    current_config = controller.config
+    archive_root = args.archive_root or _prompt("Archive root", current_config.archive_root)
+    api_id = args.api_id or _prompt_int("API ID", current_config.api_id)
+    api_hash = args.api_hash or _prompt("API hash", current_config.api_hash, secret=True)
+    phone_number = args.phone_number or _prompt("Phone number", current_config.phone_number)
+
+    controller.save_setup(
+        archive_root=archive_root,
+        api_id=api_id,
+        api_hash=api_hash,
+        phone_number=phone_number,
+    )
+    print("Saved configuration.")
+    print(f"Archive root: {controller.config.archive_root}")
+    print(f"Phone number: {controller.config.phone_number}")
+
+    if args.skip_login:
+        print("Skipped Telegram login.")
+        return
+
+    if await controller.is_authorized():
+        print("Telegram session is already authenticated.")
+        return
+
+    print("Requesting Telegram login code...")
+    await controller.request_login_code(phone_number)
+    print("Requested Telegram login code.")
+    print("Telegram may deliver the code inside the Telegram app rather than by SMS.")
+
+    code = _prompt("Login code")
+    try:
+        await controller.complete_login(code=code)
+    except PasswordRequiredError:
+        password = _prompt("2FA password", secret=True)
+        await controller.complete_login(code=code, password=password)
+    print("Telegram session authenticated.")
+
+
 def _parse_date(raw: str) -> date:
     try:
         return date.fromisoformat(raw)
@@ -237,3 +273,28 @@ def _duplicate_filter_value(raw: str) -> bool | None:
     if raw == "exclude":
         return False
     return None
+
+
+def _prompt(label: str, current_value: str | None = None, *, secret: bool = False) -> str:
+    prompt_label = f"{label}"
+    if current_value:
+        prompt_label += f" [{current_value}]"
+    prompt_label += ": "
+
+    while True:
+        value = getpass.getpass(prompt_label) if secret else input(prompt_label)
+        value = value.strip()
+        if value:
+            return value
+        if current_value:
+            return current_value
+        print(f"{label} is required.")
+
+
+def _prompt_int(label: str, current_value: int | None = None) -> int:
+    while True:
+        raw = _prompt(label, str(current_value) if current_value is not None else None)
+        try:
+            return int(raw)
+        except ValueError:
+            print(f"{label} must be a number.")

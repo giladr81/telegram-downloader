@@ -19,6 +19,7 @@ class AppConfig:
     api_id: int | None = None
     api_hash: str | None = None
     phone_number: str | None = None
+    phone_code_hash: str | None = None
 
     @property
     def is_complete(self) -> bool:
@@ -63,6 +64,7 @@ class ConfigManager:
             api_id=data.get("api_id"),
             api_hash=data.get("api_hash"),
             phone_number=data.get("phone_number"),
+            phone_code_hash=data.get("phone_code_hash"),
         )
 
     def save(self, config: AppConfig) -> AppConfig:
@@ -80,4 +82,3 @@ class ConfigManager:
             temp_path = Path(handle.name)
         temp_path.replace(self.paths.config_path)
         return config
-

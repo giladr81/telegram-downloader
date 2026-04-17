@@ -24,13 +24,14 @@ class TelegramGateway(Protocol):
 
     async def is_authorized(self) -> bool: ...
 
-    async def request_login_code(self, phone_number: str) -> None: ...
+    async def request_login_code(self, phone_number: str) -> str: ...
 
     async def complete_login(
         self,
         code: str,
         password: str | None = None,
         phone_number: str | None = None,
+        phone_code_hash: str | None = None,
     ) -> None: ...
 
     async def list_dialogs(self) -> list[RemoteChat]: ...
@@ -93,32 +94,43 @@ class TelethonGateway:
         await self.connect()
         return bool(await self._client.is_user_authorized())
 
-    async def request_login_code(self, phone_number: str) -> None:
+    async def request_login_code(self, phone_number: str) -> str:
         await self.connect()
         try:
             async with asyncio.timeout(self._request_timeout_seconds):
-                await self._client.send_code_request(phone_number)
+                sent_code = await self._client.send_code_request(phone_number)
         except TimeoutError as exc:
             raise RuntimeError("Timed out while requesting the Telegram login code. Try again.") from exc
         except Exception as exc:
             raise self._map_telegram_error(exc) from exc
         self._pending_phone_number = phone_number
+        phone_code_hash = getattr(sent_code, "phone_code_hash", None)
+        if not phone_code_hash:
+            raise RuntimeError("Telegram did not return a phone_code_hash for this login attempt.")
+        return str(phone_code_hash)
 
     async def complete_login(
         self,
         code: str,
         password: str | None = None,
         phone_number: str | None = None,
+        phone_code_hash: str | None = None,
     ) -> None:
         await self.connect()
         login_phone_number = phone_number or self._pending_phone_number
         if not login_phone_number and not await self._client.is_user_authorized():
             raise AuthorizationRequiredError("Request a login code before trying to sign in.")
+        if not phone_code_hash and not await self._client.is_user_authorized():
+            raise AuthorizationRequiredError("Request a login code before trying to sign in.")
         from telethon.errors import SessionPasswordNeededError
 
         try:
             if not await self._client.is_user_authorized():
-                await self._client.sign_in(phone=login_phone_number, code=code)
+                await self._client.sign_in(
+                    phone=login_phone_number,
+                    code=code,
+                    phone_code_hash=phone_code_hash,
+                )
         except SessionPasswordNeededError as exc:
             if not password:
                 raise PasswordRequiredError("Telegram requested a 2FA password.") from exc

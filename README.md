@@ -34,25 +34,29 @@ To get `api_id` and `api_hash`, create a Telegram API application for your accou
 
 ## First-Time Setup
 
+Run one interactive setup command:
+
+```bash
+uv run telegram-downloader setup
+```
+
+It will prompt for:
+
+- archive root
+- Telegram `api_id`
+- Telegram `api_hash`
+- phone number
+- login code
+- 2FA password, if Telegram requires it
+
+You can still prefill values with flags if you want:
+
 ```bash
 uv run telegram-downloader setup \
   --archive-root "/path/to/archive" \
   --api-id 12345678 \
   --api-hash 0123456789abcdef0123456789abcdef \
   --phone-number +15551234567
-```
-
-Then authenticate:
-
-```bash
-uv run telegram-downloader request-code
-uv run telegram-downloader complete-login --code 12345
-```
-
-If your Telegram account has two-step verification enabled:
-
-```bash
-uv run telegram-downloader complete-login --code 12345 --password "your-2fa-password"
 ```
 
 Telegram may deliver the login code inside the Telegram app rather than by SMS.

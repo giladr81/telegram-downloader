@@ -51,6 +51,7 @@ class AppController:
             api_id=api_id,
             api_hash=api_hash,
             phone_number=phone_number or None,
+            phone_code_hash=None,
         )
         self.config = self.config_manager.save(config)
         self._initialize_archive()
@@ -66,7 +67,9 @@ class AppController:
             raise ConfigurationError("A phone number is required to request a Telegram login code.")
         self._update_phone_number(phone_number)
         gateway = await self._get_gateway()
-        await gateway.request_login_code(phone_number)
+        phone_code_hash = await gateway.request_login_code(phone_number)
+        self.config.phone_code_hash = phone_code_hash
+        self.config_manager.save(self.config)
 
     async def complete_login(self, code: str, password: str | None = None) -> None:
         gateway = await self._get_gateway()
@@ -74,7 +77,10 @@ class AppController:
             code=code,
             password=password,
             phone_number=self.config.phone_number,
+            phone_code_hash=self.config.phone_code_hash,
         )
+        self.config.phone_code_hash = None
+        self.config_manager.save(self.config)
 
     async def list_available_chats(self, search: str = "") -> list[RemoteChat]:
         gateway = await self._get_gateway()
